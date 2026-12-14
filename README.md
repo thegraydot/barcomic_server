@@ -56,7 +56,7 @@ Use this if you don't want to have the server "type" the barcode out. Good when 
 
 Compiled binaries are provided in GitHub releases for this project. However, the following instructions provide some general guidance on building the project. The barcomic server has the following requirements:
 
-- Go (>= 1.24)
+- Go (>= 1.27)
 - Make
 
 To build a snapshot for all platforms:

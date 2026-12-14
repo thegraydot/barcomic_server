@@ -1,8 +1,6 @@
 module github.com/thegraydot/barcomic
 
-go 1.24.0
-
-toolchain go1.24.4
+go 1.27
 
 require (
 	github.com/mdp/qrterminal/v3 v3.2.1
