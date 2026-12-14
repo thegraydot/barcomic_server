@@ -1,32 +1,89 @@
 SHELL := /bin/bash
 
-MODULE := github.com/thegraydot/barcomic
-BINARY := barcomic
+BINARY    := barcomic
+MODULE    := github.com/thegraydot/barcomic
+VERSION   := $(shell git describe --tags --always --dirty --match 'v*' 2>/dev/null || echo dev)
+LDFLAGS   := -s -w -X $(MODULE)/cmd.Version=$(VERSION)
+GOIMPORTS := go run golang.org/x/tools/cmd/goimports@latest -local $(MODULE)
 
-.PHONY: fmt fmt_check mod_check vet check_cross check_all vuln get_changelog test test_verbose test_coverage ci build install clean snapshot release_check
+##@ BUILD
 
-fmt:
-	gofmt -w .
+.PHONY: help
+help: ## Show this help message
+	@awk 'BEGIN {FS = ":.*?## "} /^##@ / {printf "\n%s\n", substr($$0, 5)} \
+		/^[a-zA-Z_-]+:.*## / {printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
-fmt_check:
-	@test -z "$$(gofmt -l .)"
+.PHONY: build
+build: ## Build the barcomic binary into dist/
+	@go build -ldflags="$(LDFLAGS)" -o dist/$(BINARY) .
+	@printf '[*] built dist/%s (version %s)\n' "$(BINARY)" "$(VERSION)"
 
-mod_check:
-	go mod tidy && git diff --exit-code go.mod go.sum
+.PHONY: install
+install: ## Install to GOPATH/bin
+	@go install -ldflags="$(LDFLAGS)" .
 
-vet:
-	go vet ./...
+.PHONY: snapshot
+snapshot: ## Build snapshot binaries with goreleaser, as release.yml would
+	@goreleaser build --snapshot --clean
 
-check_cross:
-	GOOS=windows go vet ./...
-	GOOS=darwin go vet ./...
+##@ TEST
 
-check_all: fmt_check mod_check vet check_cross
+.PHONY: test
+test: ## Run tests with the race detector
+	@go test -race -count=1 ./...
 
-vuln:
-	go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+.PHONY: test_verbose
+test_verbose: ## Run tests with the race detector and verbose output
+	@go test -race -count=1 -v ./...
 
-get_changelog:
+.PHONY: test_coverage
+test_coverage: ## Run tests with a coverage report (internal/ only; cmd/ is wiring)
+	@go test -race -count=1 -tags=integration -coverpkg=./internal/... -coverprofile=coverage.out ./...
+	@go tool cover -func=coverage.out
+	@rm coverage.out
+
+##@ LINT
+
+.PHONY: format
+format: ## Format all Go source and group imports
+	@$(GOIMPORTS) -w .
+
+.PHONY: check_format
+check_format: ## Fail if any file needs formatting
+	@out="$$($(GOIMPORTS) -l .)"; \
+	test -z "$$out" || { printf 'Unformatted Go files:\n%s\n' "$$out" >&2; exit 1; }
+
+.PHONY: check_mod
+check_mod: ## Fail if go.mod/go.sum are not tidy
+	@go mod tidy
+	@git diff --exit-code -- go.mod go.sum || \
+	  { printf 'go.mod/go.sum not tidy; commit the diff\n' >&2; exit 1; }
+
+.PHONY: vet
+vet: ## Run go vet, including the integration-tagged files
+	@go vet ./...
+	@go vet -tags=integration ./...
+
+.PHONY: check_cross
+check_cross: ## Type-check the windows and darwin builds
+	@GOOS=windows go vet ./...
+	@GOOS=darwin go vet ./...
+
+.PHONY: check_release
+check_release: ## Validate the goreleaser configs without building
+	@goreleaser check .goreleaser.yml .goreleaser.prerelease.yml
+
+.PHONY: check_all
+check_all: check_format check_mod vet check_cross ## Run all static checks
+
+.PHONY: vuln
+vuln: ## Scan for known vulnerabilities reachable from this code
+	@go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+##@ GET
+
+.PHONY: get_changelog
+get_changelog: ## Print release notes for TAG to stdout (TAG=v1.0.0)
 	@tag="$(TAG)"; tag="$${tag#v}"; \
 	if [[ -z "$$tag" ]]; then \
 	  printf 'get_changelog: TAG is empty; pass TAG=v1.0.0\n' >&2; \
@@ -46,28 +103,16 @@ get_changelog:
 	fi; \
 	printf '%s\n' "$$notes"
 
-test:
-	go test -race -count=1 ./...
+.PHONY: get_version
+get_version: ## Print the version that would be baked into the binary
+	@echo "$(VERSION)"
 
-test_verbose:
-	go test -race -count=1 -v ./...
+##@ CI
 
-test_coverage:
-	go test -race -count=1 -coverpkg=./internal/... -coverprofile=coverage.out ./...
+.PHONY: ci
+ci: check_all test ## Run everything CI runs
 
-ci: check_all test
-
-build:
-	go build -ldflags="-s -w -X $(MODULE)/cmd.Version=dev" -o bin/$(BINARY) .
-
-install:
-	go install -ldflags="-s -w -X $(MODULE)/cmd.Version=dev" .
-
-clean:
-	rm -rf bin/ dist/ install.sh install.ps1 checksums.txt checksums.txt.sigstore.json
-
-snapshot:
-	goreleaser build --snapshot --clean
-
-release_check:
-	goreleaser check
+.PHONY: clean
+clean: ## Remove the binary and generated release artefacts
+	@rm -rf dist install.sh install.ps1 checksums.txt checksums.txt.sigstore.json coverage.out
+	@printf '[*] cleaned\n'

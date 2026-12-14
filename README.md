@@ -65,7 +65,7 @@ To build a snapshot for all platforms:
 make build
 ```
 
-Built binaries are placed in the `bin/` folder. Releases are published automatically by goreleaser when a `v*` tag is pushed.
+Built binaries are placed in the `dist/` folder. Releases are published automatically by goreleaser when a `v*` tag is pushed.
 
 ## Platform Prerequisites
 
