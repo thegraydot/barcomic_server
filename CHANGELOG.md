@@ -1,6 +1,6 @@
-# CHANGELOG
+# Changelog
 
-## v1.1.0 - 2026-04-29
+## 1.1.0 - 2026-04-29
 
 ### Changed
 
