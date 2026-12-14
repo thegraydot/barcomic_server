@@ -1,35 +1,18 @@
 # yaml-language-server: $schema=https://goreleaser.com/static/schema.json
-# GoReleaser v2
 version: 2
-
 project_name: barcomic
-
-dist: dist
-
 builds:
-  - env:
-      - CGO_ENABLED=0
+  - env: [CGO_ENABLED=0]
     mod_timestamp: "{{ .CommitTimestamp }}"
+    binary: >-
+      barcomic-{{ .Os }}-{{ if eq .Arch "amd64" }}x86_64{{ else if eq .Arch "arm64" }}aarch64{{ else }}{{ .Arch }}{{ end }}
+    no_unique_dist_dir: true
     goos: [linux, darwin, windows]
     goarch: [amd64, arm64]
     ignore:
-      - goos: windows
-        goarch: arm64
+      - {goos: windows, goarch: arm64}
     ldflags:
+      # cmd/version.go prints the commit alongside the version.
       - -s -w -X github.com/thegraydot/barcomic/cmd.Version={{.Version}} -X github.com/thegraydot/barcomic/cmd.Hash={{.Commit}}
-
-archives:
-  - name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
-    formats: [tar.gz]
-    format_overrides:
-      - goos: windows
-        formats: [zip]
-
-checksum:
-  name_template: "checksums.txt"
-  algorithm: sha256
-
-changelog:
-  sort: desc
-  filters:
-    exclude: ["^docs:", "^test:", "^chore:", "^Merge "]
+git:
+  ignore_tags: ["*-dev", "dev"]

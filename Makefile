@@ -64,10 +64,10 @@ install:
 	go install -ldflags="-s -w -X $(MODULE)/cmd.Version=dev" .
 
 clean:
-	rm -rf bin/ dist/
+	rm -rf bin/ dist/ install.sh install.ps1 checksums.txt checksums.txt.sigstore.json
 
 snapshot:
-	goreleaser release --snapshot --clean
+	goreleaser build --snapshot --clean
 
 release_check:
 	goreleaser check
