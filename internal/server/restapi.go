@@ -1,4 +1,4 @@
-package barcomic
+package server
 
 import (
 	"crypto/tls"

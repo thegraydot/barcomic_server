@@ -1,4 +1,4 @@
-package barcomic
+package keystroke
 
 import (
 	"errors"

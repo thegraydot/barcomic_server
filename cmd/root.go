@@ -11,7 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	barcomic "github.com/thegraydot/barcomic/internal"
+	"github.com/thegraydot/barcomic/internal/server"
 )
 
 var Version = "dev"
@@ -70,7 +70,7 @@ func runServer(cmd *cobra.Command, args []string) error {
 		os.Exit(1)
 	}
 
-	barcomic.Start(addr, port, enableHttps, disableKeystrokes, verbose)
+	server.Start(addr, port, enableHttps, disableKeystrokes, verbose)
 	return nil
 }
 

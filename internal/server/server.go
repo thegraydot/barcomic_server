@@ -1,4 +1,4 @@
-package barcomic
+package server
 
 import (
 	"fmt"
@@ -6,6 +6,8 @@ import (
 	"os"
 
 	"github.com/mdp/qrterminal/v3"
+
+	"github.com/thegraydot/barcomic/internal/keystroke"
 )
 
 type Config struct {
@@ -26,7 +28,7 @@ func NewServer(cfg Config) *Server {
 	s := &Server{
 		config:      cfg,
 		mux:         http.NewServeMux(),
-		typeBarcode: TypeBarcode,
+		typeBarcode: keystroke.TypeBarcode,
 	}
 	s.mux.HandleFunc("/health", s.healthHandler)
 	s.mux.HandleFunc("/barcode", s.barcodeHandler)
