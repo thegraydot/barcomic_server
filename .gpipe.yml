@@ -1,0 +1,18 @@
+binary: barcomic
+
+platforms:
+  linux_amd64:
+    path: ./dist/barcomic-linux-x86_64
+    name: barcomic-linux-x86_64
+  linux_arm64:
+    path: ./dist/barcomic-linux-aarch64
+    name: barcomic-linux-aarch64
+  darwin_amd64:
+    path: ./dist/barcomic-darwin-x86_64
+    name: barcomic-darwin-x86_64
+  darwin_arm64:
+    path: ./dist/barcomic-darwin-aarch64
+    name: barcomic-darwin-aarch64
+  windows_amd64:
+    path: ./dist/barcomic-windows-x86_64.exe
+    name: barcomic-windows-x86_64.exe

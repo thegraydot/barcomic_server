@@ -5,16 +5,16 @@ on:
     tags: ["v*"]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   lint:
     uses: ./.github/workflows/lint.yml
-
   test:
     uses: ./.github/workflows/test.yml
-
   release:
     needs: [lint, test]
     uses: ./.github/workflows/release.yml
-    secrets: inherit
+    permissions:
+      contents: write
+      id-token: write

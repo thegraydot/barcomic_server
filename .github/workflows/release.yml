@@ -1,35 +1,47 @@
 name: Release
 
-on: workflow_call
-
-permissions:
-  contents: write
+on:
+  workflow_call:
 
 jobs:
-  goreleaser:
+  release:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0  # required by GoReleaser for changelog/versioning
+          fetch-depth: 0
 
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+          check-latest: true
           cache: true
 
-      - name: Extract release notes from CHANGELOG.md
-        run: |
-          TAG="${GITHUB_REF_NAME}"
-          awk "/^## ${TAG} /{found=1; next} found && /^## /{exit} found{print}" CHANGELOG.md \
-            > /tmp/release-notes.md
-          if [ ! -s /tmp/release-notes.md ]; then
-            echo "No CHANGELOG entry found for ${TAG}" >&2
-            exit 1
-          fi
-
-      - uses: goreleaser/goreleaser-action@v7
+      - name: Build binaries
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
-          args: release --clean --release-notes /tmp/release-notes.md
+          version: "~> v2"
+          args: build --clean
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
+
+      - uses: thomaslaurenson/gpipe@v1
+        with:
+          cosign_sign: true
+
+      - name: Get changelog
+        run: make get_changelog TAG="${GITHUB_REF_NAME}" > /tmp/release-notes.md
+
+      - name: Create release
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            dist/barcomic-* \
+            install.sh install.ps1 \
+            checksums.txt checksums.txt.sigstore.json \
+            --title "${GITHUB_REF_NAME}" \
+            --notes-file /tmp/release-notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}

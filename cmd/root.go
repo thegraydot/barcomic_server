@@ -10,7 +10,8 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
-	"github.com/thegraydot/barcomic/internal"
+
+	barcomic "github.com/thegraydot/barcomic/internal"
 )
 
 var Version = "dev"

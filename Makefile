@@ -1,42 +1,118 @@
-MODULE := github.com/thegraydot/barcomic
-BINARY := barcomic
+SHELL := /bin/bash
 
-.PHONY: fmt fmt_check mod_check vet test test_verbose test_coverage ci build install clean snapshot release_check
+BINARY    := barcomic
+MODULE    := github.com/thegraydot/barcomic
+VERSION   := $(shell git describe --tags --always --dirty --match 'v*' 2>/dev/null || echo dev)
+LDFLAGS   := -s -w -X $(MODULE)/cmd.Version=$(VERSION)
+GOIMPORTS := go run golang.org/x/tools/cmd/goimports@latest -local $(MODULE)
 
-fmt:
-	gofmt -w .
+##@ BUILD
 
-fmt_check:
-	@test -z "$$(gofmt -l .)"
+.PHONY: help
+help: ## Show this help message
+	@awk 'BEGIN {FS = ":.*?## "} /^##@ / {printf "\n%s\n", substr($$0, 5)} \
+		/^[a-zA-Z_-]+:.*## / {printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
-mod_check:
-	go mod tidy && git diff --exit-code go.mod go.sum
+.PHONY: build
+build: ## Build the barcomic binary into dist/
+	@go build -ldflags="$(LDFLAGS)" -o dist/$(BINARY) .
+	@printf '[*] built dist/%s (version %s)\n' "$(BINARY)" "$(VERSION)"
 
-vet:
-	go vet ./...
+.PHONY: install
+install: ## Install to GOPATH/bin
+	@go install -ldflags="$(LDFLAGS)" .
 
-test:
-	go test -race -count=1 ./...
+.PHONY: snapshot
+snapshot: ## Build snapshot binaries with goreleaser, as release.yml would
+	@goreleaser build --snapshot --clean
 
-test_verbose:
-	go test -race -count=1 -v ./...
+##@ TEST
 
-test_coverage:
-	go test -race -count=1 -coverpkg=./internal/... -coverprofile=coverage.out ./...
+.PHONY: test
+test: ## Run tests with the race detector
+	@go test -race -count=1 ./...
 
-ci: fmt_check mod_check vet test
+.PHONY: test_verbose
+test_verbose: ## Run tests with the race detector and verbose output
+	@go test -race -count=1 -v ./...
 
-build:
-	go build -ldflags="-s -w -X $(MODULE)/cmd.Version=dev" -o bin/$(BINARY) .
+.PHONY: test_coverage
+test_coverage: ## Run tests with a coverage report (internal/ only; cmd/ is wiring)
+	@go test -race -count=1 -tags=integration -coverpkg=./internal/... -coverprofile=coverage.out ./...
+	@go tool cover -func=coverage.out
+	@rm coverage.out
 
-install:
-	go install -ldflags="-s -w -X $(MODULE)/cmd.Version=dev" .
+##@ LINT
 
-clean:
-	rm -rf bin/ dist/
+.PHONY: format
+format: ## Format all Go source and group imports
+	@$(GOIMPORTS) -w .
 
-snapshot:
-	goreleaser release --snapshot --clean
+.PHONY: check_format
+check_format: ## Fail if any file needs formatting
+	@out="$$($(GOIMPORTS) -l .)"; \
+	test -z "$$out" || { printf 'Unformatted Go files:\n%s\n' "$$out" >&2; exit 1; }
 
-release_check:
-	goreleaser check
+.PHONY: check_mod
+check_mod: ## Fail if go.mod/go.sum are not tidy
+	@go mod tidy
+	@git diff --exit-code -- go.mod go.sum || \
+	  { printf 'go.mod/go.sum not tidy; commit the diff\n' >&2; exit 1; }
+
+.PHONY: vet
+vet: ## Run go vet, including the integration-tagged files
+	@go vet ./...
+	@go vet -tags=integration ./...
+
+.PHONY: check_cross
+check_cross: ## Type-check the windows and darwin builds
+	@GOOS=windows go vet ./...
+	@GOOS=darwin go vet ./...
+
+.PHONY: check_release
+check_release: ## Validate the goreleaser configs without building
+	@goreleaser check .goreleaser.yml .goreleaser.prerelease.yml
+
+.PHONY: check_all
+check_all: check_format check_mod vet check_cross ## Run all static checks
+
+.PHONY: vuln
+vuln: ## Scan for known vulnerabilities reachable from this code
+	@go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+##@ GET
+
+.PHONY: get_changelog
+get_changelog: ## Print release notes for TAG to stdout (TAG=v1.0.0)
+	@tag="$(TAG)"; tag="$${tag#v}"; \
+	if [[ -z "$$tag" ]]; then \
+	  printf 'get_changelog: TAG is empty; pass TAG=v1.0.0\n' >&2; \
+	  exit 1; \
+	fi; \
+	notes="$$(awk -v tag="$$tag" ' \
+	  /^## / { if (found) exit; if (index($$0,"## "tag" ")==1 || $$0=="## "tag) found=1; next } \
+	  found { lines[n++]=$$0 } \
+	  END { \
+	    s=0; while (s<n && lines[s]~/^[[:space:]]*$$/) s++; \
+	    e=n-1; while (e>=s && lines[e]~/^[[:space:]]*$$/) e--; \
+	    for (i=s;i<=e;i++) print lines[i] \
+	  }' CHANGELOG.md)"; \
+	if [[ -z "$$notes" ]]; then \
+	  printf 'get_changelog: no CHANGELOG entry for %s\n' "$$tag" >&2; \
+	  exit 1; \
+	fi; \
+	printf '%s\n' "$$notes"
+
+.PHONY: get_version
+get_version: ## Print the version that would be baked into the binary
+	@echo "$(VERSION)"
+
+##@ CI
+
+.PHONY: ci
+ci: check_all test ## Run everything CI runs
+
+.PHONY: clean
+clean: ## Remove the binary and generated release artefacts
+	@rm -rf dist install.sh install.ps1 checksums.txt checksums.txt.sigstore.json coverage.out
+	@printf '[*] cleaned\n'
