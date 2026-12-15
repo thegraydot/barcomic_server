@@ -1,10 +1,12 @@
+// Package cmd wires barcomic's command line: it reads the flags, asks for an
+// address when none is given, and starts the server in internal/server.
 package cmd
 
 import (
 	"context"
 	"fmt"
+	"io"
 	"net"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -14,72 +16,73 @@ import (
 	"github.com/thegraydot/barcomic/internal/server"
 )
 
-var Version = "dev"
-var Hash = "none"
-
-var (
+type serverOptions struct {
 	addr              string
 	port              string
 	enableHttps       bool
 	disableKeystrokes bool
 	interactive       bool
 	verbose           bool
-)
-
-var rootCmd = &cobra.Command{
-	Use:   "barcomic",
-	Short: "An HTTP API for receiving comic book barcodes",
-	RunE:  runServer,
 }
 
-func init() {
-	rootCmd.Flags().StringVarP(&addr, "addr", "a", "", "Address to listen on")
-	rootCmd.Flags().StringVarP(&port, "port", "p", "9999", "Port to listen on")
-	rootCmd.Flags().BoolVarP(&enableHttps, "https", "k", false, "Enable HTTPS (self-signed)")
-	rootCmd.Flags().BoolVarP(&disableKeystrokes, "no-keystrokes", "s", false, "Disable keystroke injection")
-	rootCmd.Flags().BoolVarP(&interactive, "interactive", "i", true, "Run interactive configuration")
-	rootCmd.Flags().BoolVarP(&verbose, "verbose", "v", false, "Print verbose information")
-}
-
-func Execute() {
-	if err := rootCmd.Execute(); err != nil {
-		os.Exit(1)
+// NewRootCmd builds barcomic's command tree, writing output to out and errw.
+func NewRootCmd(out, errw io.Writer) *cobra.Command {
+	var opts serverOptions
+	root := &cobra.Command{
+		Use:           "barcomic",
+		Short:         "An HTTP API for receiving comic book barcodes",
+		SilenceErrors: true,
+		SilenceUsage:  true,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return runServer(cmd, opts)
+		},
 	}
+	root.SetOut(out)
+	root.SetErr(errw)
+
+	root.Flags().StringVarP(&opts.addr, "addr", "a", "", "Address to listen on")
+	root.Flags().StringVarP(&opts.port, "port", "p", "9999", "Port to listen on")
+	root.Flags().BoolVarP(&opts.enableHttps, "https", "k", false, "Enable HTTPS (self-signed)")
+	root.Flags().BoolVarP(&opts.disableKeystrokes, "no-keystrokes", "s", false, "Disable keystroke injection")
+	root.Flags().BoolVarP(&opts.interactive, "interactive", "i", true, "Run interactive configuration")
+	root.Flags().BoolVarP(&opts.verbose, "verbose", "v", false, "Print verbose information")
+
+	root.AddCommand(newVersionCmd())
+	return root
 }
 
-func runServer(cmd *cobra.Command, args []string) error {
-	fmt.Printf("[*] barcomic %s-%s\n", Version, Hash)
+func runServer(cmd *cobra.Command, opts serverOptions) error {
+	out := cmd.OutOrStdout()
+	fmt.Fprintf(out, "[*] barcomic %s-%s\n", Version, Hash)
 
-	// If address is provided, set interactive to false
-	if addr != "" {
-		interactive = false
-	}
-
-	// If requested, run the interactive server config
-	if interactive {
-		addr = interactiveNetworkConfiguration()
+	// A given address skips the interactive prompt
+	addr := opts.addr
+	if opts.interactive && addr == "" {
+		var err error
+		addr, err = interactiveNetworkConfiguration(cmd.InOrStdin(), out)
+		if err != nil {
+			return err
+		}
 	}
 
 	// Validate IP address and port before starting server
 	if !validateAddr(addr) {
-		fmt.Printf("[*] Error: Invalid IP address %s\n", addr)
-		os.Exit(1)
+		return fmt.Errorf("invalid IP address %q", addr)
 	}
-	if !validatePort(port) {
-		fmt.Printf("[*] Error: Invalid port %s\n", port)
-		os.Exit(1)
+	if !validatePort(opts.port) {
+		return fmt.Errorf("invalid port %q", opts.port)
 	}
 
-	server.Start(addr, port, enableHttps, disableKeystrokes, verbose)
+	server.Start(addr, opts.port, opts.enableHttps, opts.disableKeystrokes, opts.verbose)
 	return nil
 }
 
-func interactiveNetworkConfiguration() string {
+func interactiveNetworkConfiguration(in io.Reader, out io.Writer) (string, error) {
 	// Get all network interfaces
 	interfaces, err := net.Interfaces()
 	if err != nil {
-		fmt.Print(fmt.Errorf("[*] Error: %+v\n", err.Error()))
-		return "0.0.0.0"
+		fmt.Fprintf(out, "[*] Error: %v\n", err)
+		return "0.0.0.0", nil
 	}
 
 	var availableInterfaces [][2]string
@@ -89,13 +92,13 @@ func interactiveNetworkConfiguration() string {
 		// Get interface name (e.g., wlan0)
 		byNameInterface, err := net.InterfaceByName(i.Name)
 		if err != nil {
-			fmt.Println(err)
+			fmt.Fprintln(out, err)
 		}
 
 		// Get addresses on interface and loop
 		addresses, err := byNameInterface.Addrs()
 		if err != nil {
-			fmt.Println(err)
+			fmt.Fprintln(out, err)
 		}
 		for _, address := range addresses {
 			// Check address is IP4 and not loopback (127.0.0.1)
@@ -110,15 +113,15 @@ func interactiveNetworkConfiguration() string {
 		}
 	}
 
-	fmt.Printf("[*] The following addresses are available...\n")
+	fmt.Fprintf(out, "[*] The following addresses are available...\n")
 	for i, availableInterface := range availableInterfaces {
-		fmt.Printf("    [%d] %s (%s)\n", i, availableInterface[0], availableInterface[1])
+		fmt.Fprintf(out, "    [%d] %s (%s)\n", i, availableInterface[0], availableInterface[1])
 	}
 
 	// Get address selection from user
-	fmt.Print("[*] Enter IP address [0.0.0.0]: ")
+	fmt.Fprint(out, "[*] Enter IP address [0.0.0.0]: ")
 	var addrInput string
-	fmt.Scanln(&addrInput)
+	fmt.Fscanln(in, &addrInput)
 	addrInput = strings.Trim(addrInput, " ")
 
 	// Set IP to any address - default action
@@ -128,19 +131,17 @@ func interactiveNetworkConfiguration() string {
 
 	// Check for valid input address
 	if validateAddr(addrInput) {
-		return addrInput
+		return addrInput, nil
 	}
 
 	addrInputInt, err := strconv.Atoi(addrInput)
 	if err != nil {
-		fmt.Println("\n[*] Error. Could not determine network interface selection.")
-		os.Exit(1)
+		return "", fmt.Errorf("%q is neither an address nor a listed interface number", addrInput)
 	}
 	if addrInputInt < 0 || addrInputInt >= len(availableInterfaces) {
-		fmt.Println("\n[*] Error: Network interface selection error.")
-		os.Exit(1)
+		return "", fmt.Errorf("no listed interface is numbered %d", addrInputInt)
 	}
-	return availableInterfaces[addrInputInt][0]
+	return availableInterfaces[addrInputInt][0], nil
 }
 
 func validateAddr(a string) bool {
