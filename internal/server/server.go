@@ -3,6 +3,7 @@ package server
 import (
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 
 	"github.com/mdp/qrterminal/v3"
@@ -15,20 +16,21 @@ type Config struct {
 	port              string
 	enableHttps       bool
 	disableKeystrokes bool
-	verbose           bool
 }
 
 type Server struct {
 	config      Config
 	status      io.Writer
+	logger      *slog.Logger
 	mux         *http.ServeMux
 	typeBarcode func(string) error
 }
 
-func NewServer(cfg Config, status io.Writer) *Server {
+func NewServer(cfg Config, status io.Writer, logger *slog.Logger) *Server {
 	s := &Server{
 		config:      cfg,
 		status:      status,
+		logger:      logger,
 		mux:         http.NewServeMux(),
 		typeBarcode: keystroke.TypeBarcode,
 	}
@@ -38,15 +40,14 @@ func NewServer(cfg Config, status io.Writer) *Server {
 	return s
 }
 
-func Start(addr, port string, enableHttps, disableKeystrokes, verbose bool, status io.Writer) {
+func Start(addr, port string, enableHttps, disableKeystrokes bool, status io.Writer, logger *slog.Logger) {
 	cfg := Config{
 		addr:              addr,
 		port:              port,
 		enableHttps:       enableHttps,
 		disableKeystrokes: disableKeystrokes,
-		verbose:           verbose,
 	}
-	srv := NewServer(cfg, status)
+	srv := NewServer(cfg, status, logger)
 	printQRCode(status, srv.config.addr, srv.config.port)
 	srv.startRestAPI()
 }

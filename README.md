@@ -45,10 +45,11 @@ Focus the window the barcodes should go to, then run barcomic from a terminal, o
 
 ```console
 $ barcomic
+[*] barcomic 1.1.0
 [*] The following addresses are available...
     [0] 192.168.1.100 (eth0)
     [1] 192.168.1.101 (wlan0)
-[*] Enter IP address [0.0.0.0]: 0
+[?] Enter IP address [0.0.0.0]: 0
 [*] Starting server using 192.168.1.100:9999
 [*] Generating TLS certificate...
 [*] Starting HTTP server...
@@ -76,7 +77,7 @@ The other everyday tasks are one command each:
 barcomic -a 192.168.1.100 -p 9876
 
 # Log each request and barcode without typing anything
-barcomic -s -v
+barcomic -s --debug
 
 # Serve HTTPS with a self-signed certificate
 barcomic -k

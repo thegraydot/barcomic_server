@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"strconv"
 	"strings"
@@ -22,7 +23,7 @@ type serverOptions struct {
 	enableHttps       bool
 	disableKeystrokes bool
 	interactive       bool
-	verbose           bool
+	debug             bool
 }
 
 // NewRootCmd builds barcomic's command tree, writing output to out and errw.
@@ -45,7 +46,7 @@ func NewRootCmd(out, errw io.Writer) *cobra.Command {
 	root.Flags().BoolVarP(&opts.enableHttps, "https", "k", false, "Enable HTTPS (self-signed)")
 	root.Flags().BoolVarP(&opts.disableKeystrokes, "no-keystrokes", "s", false, "Disable keystroke injection")
 	root.Flags().BoolVarP(&opts.interactive, "interactive", "i", true, "Run interactive configuration")
-	root.Flags().BoolVarP(&opts.verbose, "verbose", "v", false, "Print verbose information")
+	root.PersistentFlags().BoolVar(&opts.debug, "debug", false, "write diagnostics to stderr")
 
 	root.AddCommand(newVersionCmd())
 	return root
@@ -73,8 +74,18 @@ func runServer(cmd *cobra.Command, opts serverOptions) error {
 		return fmt.Errorf("invalid port %q", opts.port)
 	}
 
-	server.Start(addr, opts.port, opts.enableHttps, opts.disableKeystrokes, opts.verbose, status)
+	server.Start(addr, opts.port, opts.enableHttps, opts.disableKeystrokes, status, newLogger(status, opts.debug))
 	return nil
+}
+
+// newLogger builds the diagnostics logger, at Warn unless --debug asked for
+// Debug.
+func newLogger(w io.Writer, debug bool) *slog.Logger {
+	level := slog.LevelWarn
+	if debug {
+		level = slog.LevelDebug
+	}
+	return slog.New(slog.NewTextHandler(w, &slog.HandlerOptions{Level: level}))
 }
 
 func interactiveNetworkConfiguration(in io.Reader, status io.Writer) (string, error) {

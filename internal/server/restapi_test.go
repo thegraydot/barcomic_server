@@ -2,6 +2,7 @@ package server
 
 import (
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -9,7 +10,7 @@ import (
 )
 
 func newTestServer() *Server {
-	s := NewServer(Config{}, io.Discard)
+	s := NewServer(Config{}, io.Discard, slog.New(slog.DiscardHandler))
 	s.typeBarcode = func(string) error { return nil }
 	return s
 }

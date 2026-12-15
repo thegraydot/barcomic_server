@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -55,14 +56,15 @@ func (s *Server) startRestAPI() {
 	}
 }
 
-func (s *Server) verboseLoggingHandler(req *http.Request) {
-	if s.config.verbose {
-		fmt.Printf("INFO: %s %s %s\n", req.Method, req.RemoteAddr, req.RequestURI)
-	}
+func (s *Server) logRequest(req *http.Request) {
+	s.logger.Debug("request",
+		slog.String("method", req.Method),
+		slog.String("remote", req.RemoteAddr),
+		slog.String("uri", req.RequestURI))
 }
 
 func (s *Server) healthHandler(w http.ResponseWriter, req *http.Request) {
-	s.verboseLoggingHandler(req)
+	s.logRequest(req)
 	if req.Method == "GET" {
 		w.WriteHeader(http.StatusOK)
 		w.Write(responseOK)
@@ -75,7 +77,7 @@ func (s *Server) healthHandler(w http.ResponseWriter, req *http.Request) {
 }
 
 func (s *Server) barcodeHandler(w http.ResponseWriter, req *http.Request) {
-	s.verboseLoggingHandler(req)
+	s.logRequest(req)
 	if req.Method == "POST" {
 		// UPC + EAN5 is longest barcode with 17 chars
 		// So set max byte length to 20
@@ -106,14 +108,11 @@ func (s *Server) barcodeHandler(w http.ResponseWriter, req *http.Request) {
 
 		if !s.config.disableKeystrokes {
 			if err := s.typeBarcode(bufferString); err != nil {
-				fmt.Printf("WARN: keystroke injection failed: %v\n", err)
+				s.logger.Warn("keystroke injection failed", slog.Any("error", err))
 			}
 		}
 
-		// Print barcode if verbose
-		if s.config.verbose {
-			fmt.Printf("INFO: %s\n", bufferString)
-		}
+		s.logger.Debug("received barcode", slog.String("barcode", bufferString))
 
 		w.WriteHeader(http.StatusOK)
 		w.Write(buffer)
@@ -126,7 +125,7 @@ func (s *Server) barcodeHandler(w http.ResponseWriter, req *http.Request) {
 }
 
 func (s *Server) otherHandler(w http.ResponseWriter, req *http.Request) {
-	s.verboseLoggingHandler(req)
+	s.logRequest(req)
 	if req.URL.Path != "/" {
 		http.NotFound(w, req)
 		return
