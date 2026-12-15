@@ -55,7 +55,7 @@ $ barcomic
 [*] Starting HTTP server...
 ```
 
-Before the `Starting server` line, barcomic prints the address and port as a QR code, which the app scans to connect.
+Before the `Starting server` line, barcomic prints the address and port as a QR code, which the app scans to connect. It draws the code only at a terminal, and with `NO_COLOR` set it uses plain block characters instead of colour.
 
 ### Test without the app
 

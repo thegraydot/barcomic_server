@@ -10,7 +10,11 @@ import (
 )
 
 func main() {
-	root := cmd.NewRootCmd(os.Stdout, os.Stderr)
+	// Set to anything but the empty string, NO_COLOR draws the QR code without
+	// colour, as no-color.org defines it
+	noColour := os.Getenv("NO_COLOR") != ""
+
+	root := cmd.NewRootCmd(noColour, os.Stdout, os.Stderr)
 	if err := root.Execute(); err != nil {
 		fmt.Fprintf(os.Stderr, "[!] %v\n", err)
 		os.Exit(1)

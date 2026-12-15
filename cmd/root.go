@@ -8,11 +8,13 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"os"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 
 	"github.com/thegraydot/barcomic/internal/server"
 )
@@ -27,7 +29,8 @@ type serverOptions struct {
 }
 
 // NewRootCmd builds barcomic's command tree, writing output to out and errw.
-func NewRootCmd(out, errw io.Writer) *cobra.Command {
+// noColour draws the QR code without colour, as NO_COLOR asks.
+func NewRootCmd(noColour bool, out, errw io.Writer) *cobra.Command {
 	var opts serverOptions
 	root := &cobra.Command{
 		Use:           "barcomic",
@@ -35,7 +38,7 @@ func NewRootCmd(out, errw io.Writer) *cobra.Command {
 		SilenceErrors: true,
 		SilenceUsage:  true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runServer(cmd, opts)
+			return runServer(cmd, opts, noColour)
 		},
 	}
 	root.SetOut(out)
@@ -52,7 +55,7 @@ func NewRootCmd(out, errw io.Writer) *cobra.Command {
 	return root
 }
 
-func runServer(cmd *cobra.Command, opts serverOptions) error {
+func runServer(cmd *cobra.Command, opts serverOptions, noColour bool) error {
 	status := cmd.ErrOrStderr()
 	fmt.Fprintf(status, "[*] barcomic %s\n", Version)
 
@@ -74,7 +77,17 @@ func runServer(cmd *cobra.Command, opts serverOptions) error {
 		return fmt.Errorf("invalid port %q", opts.port)
 	}
 
-	server.Start(addr, opts.port, opts.enableHttps, opts.disableKeystrokes, status, newLogger(status, opts.debug))
+	// The code is escape sequences or block characters, which only a terminal
+	// turns into something a phone can scan
+	qr := server.QRNone
+	if term.IsTerminal(int(os.Stderr.Fd())) {
+		qr = server.QRColour
+		if noColour {
+			qr = server.QRHalfBlocks
+		}
+	}
+
+	server.Start(addr, opts.port, opts.enableHttps, opts.disableKeystrokes, qr, status, newLogger(status, opts.debug))
 	return nil
 }
 

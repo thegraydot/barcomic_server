@@ -40,7 +40,20 @@ func NewServer(cfg Config, status io.Writer, logger *slog.Logger) *Server {
 	return s
 }
 
-func Start(addr, port string, enableHttps, disableKeystrokes bool, status io.Writer, logger *slog.Logger) {
+// QRStyle says how Start draws the address as a QR code for the app to scan.
+type QRStyle int
+
+const (
+	// QRNone draws no code, for a status writer that is not a terminal.
+	QRNone QRStyle = iota
+	// QRColour draws the code with ANSI background colours.
+	QRColour
+	// QRHalfBlocks draws the code with Unicode half blocks in the terminal's
+	// own colours, for when colour is turned off.
+	QRHalfBlocks
+)
+
+func Start(addr, port string, enableHttps, disableKeystrokes bool, qr QRStyle, status io.Writer, logger *slog.Logger) {
 	cfg := Config{
 		addr:              addr,
 		port:              port,
@@ -48,19 +61,28 @@ func Start(addr, port string, enableHttps, disableKeystrokes bool, status io.Wri
 		disableKeystrokes: disableKeystrokes,
 	}
 	srv := NewServer(cfg, status, logger)
-	printQRCode(status, srv.config.addr, srv.config.port)
+	printQRCode(status, srv.config.addr, srv.config.port, qr)
 	srv.startRestAPI()
 }
 
-func printQRCode(w io.Writer, addr, port string) {
-	qrconfig := qrterminal.Config{
-		Level:     qrterminal.M,
-		Writer:    w,
-		BlackChar: qrterminal.WHITE,
-		WhiteChar: qrterminal.BLACK,
-		QuietZone: 1,
-	}
+func printQRCode(w io.Writer, addr, port string, style QRStyle) {
 	host := addr + ":" + port
-	qrterminal.GenerateWithConfig(host, qrconfig)
+	switch style {
+	case QRColour:
+		qrterminal.GenerateWithConfig(host, qrterminal.Config{
+			Level:     qrterminal.M,
+			Writer:    w,
+			BlackChar: qrterminal.WHITE,
+			WhiteChar: qrterminal.BLACK,
+			QuietZone: 1,
+		})
+	case QRHalfBlocks:
+		qrterminal.GenerateWithConfig(host, qrterminal.Config{
+			Level:      qrterminal.M,
+			Writer:     w,
+			HalfBlocks: true,
+			QuietZone:  1,
+		})
+	}
 	fmt.Fprintf(w, "[*] Starting server using %s:%s\n", addr, port)
 }
