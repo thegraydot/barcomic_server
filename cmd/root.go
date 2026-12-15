@@ -53,7 +53,7 @@ func NewRootCmd(out, errw io.Writer) *cobra.Command {
 
 func runServer(cmd *cobra.Command, opts serverOptions) error {
 	out := cmd.OutOrStdout()
-	fmt.Fprintf(out, "[*] barcomic %s-%s\n", Version, Hash)
+	fmt.Fprintf(out, "[*] barcomic %s\n", Version)
 
 	// A given address skips the interactive prompt
 	addr := opts.addr

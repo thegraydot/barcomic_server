@@ -13,7 +13,7 @@ builds:
       - {goos: windows, goarch: arm64}
     ldflags:
       # cmd/version.go prints the commit alongside the version.
-      - -s -w -X github.com/thegraydot/barcomic/cmd.Version={{.Version}} -X github.com/thegraydot/barcomic/cmd.Hash={{.Commit}}
+      - -s -w -X github.com/thegraydot/barcomic/cmd.Version={{.Version}}
 snapshot:
   version_template: "{{ incpatch .Version }}-dev"
 git:
