@@ -1,6 +1,7 @@
 package server
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -8,7 +9,7 @@ import (
 )
 
 func newTestServer() *Server {
-	s := NewServer(Config{})
+	s := NewServer(Config{}, io.Discard)
 	s.typeBarcode = func(string) error { return nil }
 	return s
 }

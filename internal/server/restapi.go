@@ -19,7 +19,7 @@ var responseError = []byte("ERROR")
 var barcodeRegexp = regexp.MustCompile(`^\d{12,17}$`)
 
 func (s *Server) startRestAPI() {
-	fmt.Println("[*] Generating TLS certificate...")
+	fmt.Fprintln(s.status, "[*] Generating TLS certificate...")
 	if s.config.enableHttps {
 		tlsCert := GenerateTLSCertificate(s.config.addr, s.config.port)
 		tlsConfig := &tls.Config{
@@ -35,7 +35,7 @@ func (s *Server) startRestAPI() {
 			IdleTimeout:  15 * time.Minute,
 		}
 
-		fmt.Printf("[*] Starting HTTPS server...\n\n")
+		fmt.Fprintf(s.status, "[*] Starting HTTPS server...\n\n")
 		if err := server.ListenAndServeTLS("", ""); err != nil {
 			log.Fatalf("ERROR: %v", err)
 		}
@@ -48,7 +48,7 @@ func (s *Server) startRestAPI() {
 			IdleTimeout:  15 * time.Minute,
 		}
 
-		fmt.Printf("[*] Starting HTTP server...\n\n")
+		fmt.Fprintf(s.status, "[*] Starting HTTP server...\n\n")
 		if err := server.ListenAndServe(); err != nil {
 			log.Fatalf("ERROR: %v", err)
 		}

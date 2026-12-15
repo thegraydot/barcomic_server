@@ -52,14 +52,14 @@ func NewRootCmd(out, errw io.Writer) *cobra.Command {
 }
 
 func runServer(cmd *cobra.Command, opts serverOptions) error {
-	out := cmd.OutOrStdout()
-	fmt.Fprintf(out, "[*] barcomic %s\n", Version)
+	status := cmd.ErrOrStderr()
+	fmt.Fprintf(status, "[*] barcomic %s\n", Version)
 
 	// A given address skips the interactive prompt
 	addr := opts.addr
 	if opts.interactive && addr == "" {
 		var err error
-		addr, err = interactiveNetworkConfiguration(cmd.InOrStdin(), out)
+		addr, err = interactiveNetworkConfiguration(cmd.InOrStdin(), status)
 		if err != nil {
 			return err
 		}
@@ -73,15 +73,15 @@ func runServer(cmd *cobra.Command, opts serverOptions) error {
 		return fmt.Errorf("invalid port %q", opts.port)
 	}
 
-	server.Start(addr, opts.port, opts.enableHttps, opts.disableKeystrokes, opts.verbose)
+	server.Start(addr, opts.port, opts.enableHttps, opts.disableKeystrokes, opts.verbose, status)
 	return nil
 }
 
-func interactiveNetworkConfiguration(in io.Reader, out io.Writer) (string, error) {
+func interactiveNetworkConfiguration(in io.Reader, status io.Writer) (string, error) {
 	// Get all network interfaces
 	interfaces, err := net.Interfaces()
 	if err != nil {
-		fmt.Fprintf(out, "[*] Error: %v\n", err)
+		fmt.Fprintf(status, "[!] Could not list network interfaces, using 0.0.0.0: %v\n", err)
 		return "0.0.0.0", nil
 	}
 
@@ -92,13 +92,13 @@ func interactiveNetworkConfiguration(in io.Reader, out io.Writer) (string, error
 		// Get interface name (e.g., wlan0)
 		byNameInterface, err := net.InterfaceByName(i.Name)
 		if err != nil {
-			fmt.Fprintln(out, err)
+			fmt.Fprintln(status, err)
 		}
 
 		// Get addresses on interface and loop
 		addresses, err := byNameInterface.Addrs()
 		if err != nil {
-			fmt.Fprintln(out, err)
+			fmt.Fprintln(status, err)
 		}
 		for _, address := range addresses {
 			// Check address is IP4 and not loopback (127.0.0.1)
@@ -113,13 +113,13 @@ func interactiveNetworkConfiguration(in io.Reader, out io.Writer) (string, error
 		}
 	}
 
-	fmt.Fprintf(out, "[*] The following addresses are available...\n")
+	fmt.Fprintf(status, "[*] The following addresses are available...\n")
 	for i, availableInterface := range availableInterfaces {
-		fmt.Fprintf(out, "    [%d] %s (%s)\n", i, availableInterface[0], availableInterface[1])
+		fmt.Fprintf(status, "    [%d] %s (%s)\n", i, availableInterface[0], availableInterface[1])
 	}
 
 	// Get address selection from user
-	fmt.Fprint(out, "[*] Enter IP address [0.0.0.0]: ")
+	fmt.Fprint(status, "[?] Enter IP address [0.0.0.0]: ")
 	var addrInput string
 	fmt.Fscanln(in, &addrInput)
 	addrInput = strings.Trim(addrInput, " ")
