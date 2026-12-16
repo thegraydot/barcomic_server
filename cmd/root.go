@@ -63,14 +63,14 @@ func runServer(cmd *cobra.Command, opts serverOptions, noColour bool) error {
 	addr := opts.addr
 	if opts.interactive && addr == "" {
 		var err error
-		addr, err = interactiveNetworkConfiguration(cmd.InOrStdin(), status)
+		addr, err = interactiveNetworkConfiguration(cmd.Context(), cmd.InOrStdin(), status)
 		if err != nil {
 			return err
 		}
 	}
 
 	// Validate IP address and port before starting server
-	if !validateAddr(addr) {
+	if !validateAddr(cmd.Context(), addr) {
 		return fmt.Errorf("invalid IP address %q", addr)
 	}
 	if !validatePort(opts.port) {
@@ -87,8 +87,7 @@ func runServer(cmd *cobra.Command, opts serverOptions, noColour bool) error {
 		}
 	}
 
-	server.Start(addr, opts.port, opts.enableHttps, opts.disableKeystrokes, qr, status, newLogger(status, opts.debug))
-	return nil
+	return server.Start(cmd.Context(), addr, opts.port, opts.enableHttps, opts.disableKeystrokes, qr, status, newLogger(status, opts.debug))
 }
 
 // newLogger builds the diagnostics logger, at Warn unless --debug asked for
@@ -101,7 +100,7 @@ func newLogger(w io.Writer, debug bool) *slog.Logger {
 	return slog.New(slog.NewTextHandler(w, &slog.HandlerOptions{Level: level}))
 }
 
-func interactiveNetworkConfiguration(in io.Reader, status io.Writer) (string, error) {
+func interactiveNetworkConfiguration(ctx context.Context, in io.Reader, status io.Writer) (string, error) {
 	// Get all network interfaces
 	interfaces, err := net.Interfaces()
 	if err != nil {
@@ -144,8 +143,10 @@ func interactiveNetworkConfiguration(in io.Reader, status io.Writer) (string, er
 
 	// Get address selection from user
 	fmt.Fprint(status, "[?] Enter IP address [0.0.0.0]: ")
-	var addrInput string
-	fmt.Fscanln(in, &addrInput)
+	addrInput, err := readLine(ctx, in)
+	if err != nil {
+		return "", err
+	}
 	addrInput = strings.Trim(addrInput, " ")
 
 	// Set IP to any address - default action
@@ -154,7 +155,7 @@ func interactiveNetworkConfiguration(in io.Reader, status io.Writer) (string, er
 	}
 
 	// Check for valid input address
-	if validateAddr(addrInput) {
+	if validateAddr(ctx, addrInput) {
 		return addrInput, nil
 	}
 
@@ -168,7 +169,30 @@ func interactiveNetworkConfiguration(in io.Reader, status io.Writer) (string, er
 	return availableInterfaces[addrInputInt][0], nil
 }
 
-func validateAddr(a string) bool {
+// readLine reads one answer from in, or returns ctx's error once ctx is
+// cancelled.
+//
+// A read from a terminal cannot be interrupted, so a cancelled prompt leaves
+// its goroutine blocked on stdin. That is safe only because cancellation means
+// the process is on its way out.
+func readLine(ctx context.Context, in io.Reader) (string, error) {
+	answer := make(chan string, 1)
+	go func() {
+		var line string
+		// An empty line is a scan error, and the empty answer it leaves is the
+		// default the prompt offers
+		_, _ = fmt.Fscanln(in, &line)
+		answer <- line
+	}()
+	select {
+	case line := <-answer:
+		return line, nil
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+}
+
+func validateAddr(ctx context.Context, a string) bool {
 	if a == "" {
 		return false
 	}
@@ -177,7 +201,7 @@ func validateAddr(a string) bool {
 		return true
 	}
 	// Fallback: attempt DNS resolution for hostnames
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	addrs, err := net.DefaultResolver.LookupHost(ctx, a)
 	return err == nil && len(addrs) > 0

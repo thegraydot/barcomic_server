@@ -1,10 +1,10 @@
 package server
 
 import (
+	"context"
 	"crypto/tls"
 	"fmt"
 	"io"
-	"log"
 	"log/slog"
 	"net/http"
 	"regexp"
@@ -19,41 +19,45 @@ var responseError = []byte("ERROR")
 // Compiled once at package init. Anchors prevent partial matches
 var barcodeRegexp = regexp.MustCompile(`^\d{12,17}$`)
 
-func (s *Server) startRestAPI() {
+func (s *Server) serve(ctx context.Context) error {
+	server := &http.Server{
+		Addr:         s.config.addr + ":" + s.config.port,
+		Handler:      s.mux,
+		ReadTimeout:  5 * time.Second,
+		WriteTimeout: 10 * time.Second,
+		IdleTimeout:  15 * time.Minute,
+	}
+	listen := server.ListenAndServe
+	scheme := "HTTP"
+
 	fmt.Fprintln(s.status, "[*] Generating TLS certificate...")
 	if s.config.enableHttps {
 		tlsCert := GenerateTLSCertificate(s.config.addr, s.config.port)
-		tlsConfig := &tls.Config{
+		server.TLSConfig = &tls.Config{
 			Certificates: []tls.Certificate{tlsCert},
 		}
-
-		server := http.Server{
-			Addr:         s.config.addr + ":" + s.config.port,
-			Handler:      s.mux,
-			TLSConfig:    tlsConfig,
-			ReadTimeout:  5 * time.Second,
-			WriteTimeout: 10 * time.Second,
-			IdleTimeout:  15 * time.Minute,
-		}
-
-		fmt.Fprintf(s.status, "[*] Starting HTTPS server...\n\n")
-		if err := server.ListenAndServeTLS("", ""); err != nil {
-			log.Fatalf("ERROR: %v", err)
-		}
-	} else {
-		server := http.Server{
-			Addr:         s.config.addr + ":" + s.config.port,
-			Handler:      s.mux,
-			ReadTimeout:  5 * time.Second,
-			WriteTimeout: 10 * time.Second,
-			IdleTimeout:  15 * time.Minute,
-		}
-
-		fmt.Fprintf(s.status, "[*] Starting HTTP server...\n\n")
-		if err := server.ListenAndServe(); err != nil {
-			log.Fatalf("ERROR: %v", err)
-		}
+		listen = func() error { return server.ListenAndServeTLS("", "") }
+		scheme = "HTTPS"
 	}
+
+	fmt.Fprintf(s.status, "[*] Starting %s server...\n\n", scheme)
+	served := make(chan error, 1)
+	go func() { served <- listen() }()
+
+	select {
+	case err := <-served:
+		return err
+	case <-ctx.Done():
+	}
+
+	// The parent is already cancelled, so shutting down with it would fail at once
+	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err := server.Shutdown(shutdownCtx); err != nil {
+		return fmt.Errorf("shut down the server: %w", err)
+	}
+	<-served
+	return ctx.Err()
 }
 
 func (s *Server) logRequest(req *http.Request) {
@@ -107,7 +111,7 @@ func (s *Server) barcodeHandler(w http.ResponseWriter, req *http.Request) {
 		}
 
 		if !s.config.disableKeystrokes {
-			if err := s.typeBarcode(bufferString); err != nil {
+			if err := s.typeBarcode(req.Context(), bufferString); err != nil {
 				s.logger.Warn("keystroke injection failed", slog.Any("error", err))
 			}
 		}

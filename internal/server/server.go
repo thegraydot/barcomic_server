@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"log/slog"
@@ -23,7 +24,7 @@ type Server struct {
 	status      io.Writer
 	logger      *slog.Logger
 	mux         *http.ServeMux
-	typeBarcode func(string) error
+	typeBarcode func(context.Context, string) error
 }
 
 func NewServer(cfg Config, status io.Writer, logger *slog.Logger) *Server {
@@ -53,7 +54,9 @@ const (
 	QRHalfBlocks
 )
 
-func Start(addr, port string, enableHttps, disableKeystrokes bool, qr QRStyle, status io.Writer, logger *slog.Logger) {
+// Start serves barcodes on addr:port until ctx is cancelled, then shuts down,
+// letting requests already running finish, and returns ctx's error.
+func Start(ctx context.Context, addr, port string, enableHttps, disableKeystrokes bool, qr QRStyle, status io.Writer, logger *slog.Logger) error {
 	cfg := Config{
 		addr:              addr,
 		port:              port,
@@ -62,7 +65,7 @@ func Start(addr, port string, enableHttps, disableKeystrokes bool, qr QRStyle, s
 	}
 	srv := NewServer(cfg, status, logger)
 	printQRCode(status, srv.config.addr, srv.config.port, qr)
-	srv.startRestAPI()
+	return srv.serve(ctx)
 }
 
 func printQRCode(w io.Writer, addr, port string, style QRStyle) {

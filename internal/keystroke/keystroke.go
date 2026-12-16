@@ -1,6 +1,7 @@
 package keystroke
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -31,19 +32,19 @@ func validateInput(s string) error {
 // TypeBarcode types the barcode string into the currently focused window
 // and presses Enter. Returns an error if the platform tool is unavailable
 // or if input validation fails.
-func TypeBarcode(barcode string) error {
+func TypeBarcode(ctx context.Context, barcode string) error {
 	if err := validateInput(barcode); err != nil {
 		return err
 	}
 	switch runtime.GOOS {
 	case "windows":
 		args := buildWindowsArgs(barcode)
-		return exec.Command(args[0], args[1:]...).Run()
+		return exec.CommandContext(ctx, args[0], args[1:]...).Run()
 	case "darwin":
 		args := buildDarwinArgs(barcode)
-		return exec.Command(args[0], args[1:]...).Run()
+		return exec.CommandContext(ctx, args[0], args[1:]...).Run()
 	case "linux":
-		return typeLinux(barcode)
+		return typeLinux(ctx, barcode)
 	default:
 		return ErrUnsupportedOS
 	}
@@ -89,25 +90,25 @@ func buildLinuxWaylandReturnArgs() []string {
 	return []string{"ydotool", "key", "28:1", "28:0"}
 }
 
-func runX11(barcode string) error {
+func runX11(ctx context.Context, barcode string) error {
 	typeArgs := buildLinuxX11TypeArgs(barcode)
-	if err := exec.Command(typeArgs[0], typeArgs[1:]...).Run(); err != nil {
+	if err := exec.CommandContext(ctx, typeArgs[0], typeArgs[1:]...).Run(); err != nil {
 		return err
 	}
 	retArgs := buildLinuxX11ReturnArgs()
-	return exec.Command(retArgs[0], retArgs[1:]...).Run()
+	return exec.CommandContext(ctx, retArgs[0], retArgs[1:]...).Run()
 }
 
-func runWayland(barcode string) error {
+func runWayland(ctx context.Context, barcode string) error {
 	typeArgs := buildLinuxWaylandTypeArgs(barcode)
-	if err := exec.Command(typeArgs[0], typeArgs[1:]...).Run(); err != nil {
+	if err := exec.CommandContext(ctx, typeArgs[0], typeArgs[1:]...).Run(); err != nil {
 		return err
 	}
 	retArgs := buildLinuxWaylandReturnArgs()
-	return exec.Command(retArgs[0], retArgs[1:]...).Run()
+	return exec.CommandContext(ctx, retArgs[0], retArgs[1:]...).Run()
 }
 
-func typeLinux(barcode string) error {
+func typeLinux(ctx context.Context, barcode string) error {
 	display := os.Getenv("DISPLAY")
 	waylandDisplay := os.Getenv("WAYLAND_DISPLAY")
 
@@ -116,17 +117,17 @@ func typeLinux(barcode string) error {
 
 	// X11: DISPLAY set and xdotool in PATH
 	if display != "" && xdotoolPath != "" {
-		return runX11(barcode)
+		return runX11(ctx, barcode)
 	}
 
 	// Wayland: WAYLAND_DISPLAY set and ydotool in PATH
 	if waylandDisplay != "" && ydotoolPath != "" {
-		return runWayland(barcode)
+		return runWayland(ctx, barcode)
 	}
 
 	// XWayland fallback: DISPLAY set but xdotool not in PATH, attempt anyway
 	if display != "" {
-		return runX11(barcode)
+		return runX11(ctx, barcode)
 	}
 
 	return ErrNoTool
