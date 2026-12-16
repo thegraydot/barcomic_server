@@ -112,16 +112,10 @@ func interactiveNetworkConfiguration(ctx context.Context, in io.Reader, status i
 
 	// Loop through interfaces
 	for _, i := range interfaces {
-		// Get interface name (e.g., wlan0)
-		byNameInterface, err := net.InterfaceByName(i.Name)
+		addresses, err := i.Addrs()
 		if err != nil {
-			fmt.Fprintln(status, err)
-		}
-
-		// Get addresses on interface and loop
-		addresses, err := byNameInterface.Addrs()
-		if err != nil {
-			fmt.Fprintln(status, err)
+			fmt.Fprintf(status, "[!] Could not read the addresses of %s: %v\n", i.Name, err)
+			continue
 		}
 		for _, address := range addresses {
 			// Check address is IP4 and not loopback (127.0.0.1)

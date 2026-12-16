@@ -7,16 +7,16 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
-	"log"
+	"fmt"
 	"math/big"
 	"time"
 )
 
-func GenerateTLSCertificate(addr, port string) tls.Certificate {
+func GenerateTLSCertificate(addr, port string) (tls.Certificate, error) {
 	// Generate an RSA key with 4096 bit size
 	key, err := rsa.GenerateKey(rand.Reader, 4096)
 	if err != nil {
-		log.Fatalf("Failed to generate private key: %v", err)
+		return tls.Certificate{}, fmt.Errorf("generate private key: %w", err)
 	}
 
 	// PEM encode the private key
@@ -32,7 +32,7 @@ func GenerateTLSCertificate(addr, port string) tls.Certificate {
 	serialNumberLimit := new(big.Int).Lsh(big.NewInt(1), 128)
 	serialNumber, err := rand.Int(rand.Reader, serialNumberLimit)
 	if err != nil {
-		log.Fatalf("Failed to generate serial number: %v", err)
+		return tls.Certificate{}, fmt.Errorf("generate serial number: %w", err)
 	}
 	notBefore := time.Now()
 	notAfter := notBefore.AddDate(1, 0, 0) // 1 year
@@ -59,7 +59,7 @@ func GenerateTLSCertificate(addr, port string) tls.Certificate {
 	// Create certificate using template
 	derBytes, err := x509.CreateCertificate(rand.Reader, &template, &template, &key.PublicKey, key)
 	if err != nil {
-		log.Fatalf("Failed to create certificate: %v", err)
+		return tls.Certificate{}, fmt.Errorf("create certificate: %w", err)
 	}
 
 	// PEM encode the certificate
@@ -72,8 +72,8 @@ func GenerateTLSCertificate(addr, port string) tls.Certificate {
 
 	tlsCert, err := tls.X509KeyPair(certPem, keyPem)
 	if err != nil {
-		log.Fatalf("Cannot load the certificate: %v", err)
+		return tls.Certificate{}, fmt.Errorf("load certificate: %w", err)
 	}
 
-	return tlsCert
+	return tlsCert, nil
 }

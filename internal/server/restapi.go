@@ -32,7 +32,10 @@ func (s *Server) serve(ctx context.Context) error {
 
 	fmt.Fprintln(s.status, "[*] Generating TLS certificate...")
 	if s.config.enableHttps {
-		tlsCert := GenerateTLSCertificate(s.config.addr, s.config.port)
+		tlsCert, err := GenerateTLSCertificate(s.config.addr, s.config.port)
+		if err != nil {
+			return err
+		}
 		server.TLSConfig = &tls.Config{
 			Certificates: []tls.Certificate{tlsCert},
 		}
@@ -148,7 +151,7 @@ func validateUpc(barcode string) (bool, error) {
 	for i, v := range barcodePrefix {
 		value, err := strconv.Atoi(string(v))
 		if err != nil {
-			return false, fmt.Errorf("validateUpc: non-digit at position %d: %w", i, err)
+			return false, fmt.Errorf("non-digit at position %d: %w", i, err)
 		}
 		if i%2 == 0 {
 			sum += 3 * value
@@ -160,7 +163,7 @@ func validateUpc(barcode string) (bool, error) {
 	result := (10 - sum%10) % 10
 	checkDigitInt, err := strconv.Atoi(string(checkDigit))
 	if err != nil {
-		return false, fmt.Errorf("validateUpc: non-digit check character: %w", err)
+		return false, fmt.Errorf("non-digit check character: %w", err)
 	}
 	return result == checkDigitInt, nil
 }
