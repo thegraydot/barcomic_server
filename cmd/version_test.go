@@ -1,6 +1,9 @@
 package cmd
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestVersionFrom(t *testing.T) {
 	t.Parallel()
@@ -26,5 +29,19 @@ func TestVersionFrom(t *testing.T) {
 				t.Errorf("versionFrom(%q, %q) = %q, want %q", tc.injected, tc.module, got, tc.want)
 			}
 		})
+	}
+}
+
+func TestVersionCmd(t *testing.T) {
+	t.Parallel()
+	stdout, stderr, err := run(t, "", "version")
+	if err != nil {
+		t.Fatalf("version returned %v", err)
+	}
+	if !strings.HasPrefix(stdout, "barcomic ") {
+		t.Errorf("stdout = %q, want the version line", stdout)
+	}
+	if stderr != "" {
+		t.Errorf("stderr = %q, want nothing", stderr)
 	}
 }

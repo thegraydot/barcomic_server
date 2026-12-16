@@ -113,13 +113,16 @@ func (s *Server) barcodeHandler(w http.ResponseWriter, req *http.Request) {
 			return
 		}
 
+		typed := false
 		if !s.config.NoKeystrokes {
 			if err := s.typeBarcode(req.Context(), bufferString); err != nil {
 				s.logger.Warn("keystroke injection failed", slog.Any("error", err))
+			} else {
+				typed = true
 			}
 		}
 
-		s.logger.Debug("received barcode", slog.String("barcode", bufferString))
+		s.logger.Debug("received barcode", slog.String("barcode", bufferString), slog.Bool("typed", typed))
 
 		w.WriteHeader(http.StatusOK)
 		w.Write(buffer)
