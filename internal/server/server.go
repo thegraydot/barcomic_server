@@ -1,3 +1,5 @@
+// Package server serves barcomic's HTTP API, typing each valid barcode it
+// receives into the focused window.
 package server
 
 import (
@@ -12,13 +14,16 @@ import (
 	"github.com/thegraydot/barcomic/internal/keystroke"
 )
 
+// Config is where the server listens and what it does with a barcode.
 type Config struct {
-	addr              string
-	port              string
-	enableHttps       bool
-	disableKeystrokes bool
+	Addr         string
+	Port         string
+	HTTPS        bool
+	NoKeystrokes bool
+	Session      keystroke.Session
 }
 
+// Server answers barcomic's HTTP API.
 type Server struct {
 	config      Config
 	status      io.Writer
@@ -27,13 +32,17 @@ type Server struct {
 	typeBarcode func(context.Context, string) error
 }
 
+// NewServer returns a Server for cfg, writing status lines to status and
+// diagnostics to logger.
 func NewServer(cfg Config, status io.Writer, logger *slog.Logger) *Server {
 	s := &Server{
-		config:      cfg,
-		status:      status,
-		logger:      logger,
-		mux:         http.NewServeMux(),
-		typeBarcode: keystroke.TypeBarcode,
+		config: cfg,
+		status: status,
+		logger: logger,
+		mux:    http.NewServeMux(),
+		typeBarcode: func(ctx context.Context, barcode string) error {
+			return keystroke.TypeBarcode(ctx, cfg.Session, barcode)
+		},
 	}
 	s.mux.HandleFunc("/health", s.healthHandler)
 	s.mux.HandleFunc("/barcode", s.barcodeHandler)
@@ -54,17 +63,12 @@ const (
 	QRHalfBlocks
 )
 
-// Start serves barcodes on addr:port until ctx is cancelled, then shuts down,
-// letting requests already running finish, and returns ctx's error.
-func Start(ctx context.Context, addr, port string, enableHttps, disableKeystrokes bool, qr QRStyle, status io.Writer, logger *slog.Logger) error {
-	cfg := Config{
-		addr:              addr,
-		port:              port,
-		enableHttps:       enableHttps,
-		disableKeystrokes: disableKeystrokes,
-	}
+// Start serves barcodes on cfg's address and port until ctx is cancelled, then
+// shuts down, letting requests already running finish, and returns ctx's
+// error.
+func Start(ctx context.Context, cfg Config, qr QRStyle, status io.Writer, logger *slog.Logger) error {
 	srv := NewServer(cfg, status, logger)
-	printQRCode(status, srv.config.addr, srv.config.port, qr)
+	printQRCode(status, cfg.Addr, cfg.Port, qr)
 	return srv.serve(ctx)
 }
 

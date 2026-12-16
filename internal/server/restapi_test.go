@@ -118,7 +118,7 @@ func TestOtherHandler(t *testing.T) {
 	}
 }
 
-func TestValidateUpc(t *testing.T) {
+func TestValidateUPC(t *testing.T) {
 	table := []struct {
 		barcode string
 		result  bool
@@ -130,7 +130,7 @@ func TestValidateUpc(t *testing.T) {
 
 	for _, v := range table {
 		t.Run(v.barcode, func(t *testing.T) {
-			testResult, err := validateUpc(v.barcode)
+			testResult, err := validateUPC(v.barcode)
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}

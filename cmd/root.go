@@ -16,16 +16,17 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
+	"github.com/thegraydot/barcomic/internal/keystroke"
 	"github.com/thegraydot/barcomic/internal/server"
 )
 
 type serverOptions struct {
-	addr              string
-	port              string
-	enableHttps       bool
-	disableKeystrokes bool
-	interactive       bool
-	debug             bool
+	addr         string
+	port         string
+	https        bool
+	noKeystrokes bool
+	interactive  bool
+	debug        bool
 }
 
 // NewRootCmd builds barcomic's command tree, writing output to out and errw.
@@ -33,8 +34,19 @@ type serverOptions struct {
 func NewRootCmd(noColour bool, out, errw io.Writer) *cobra.Command {
 	var opts serverOptions
 	root := &cobra.Command{
-		Use:           "barcomic",
-		Short:         "An HTTP API for receiving comic book barcodes",
+		Use:   "barcomic",
+		Short: "An HTTP API for receiving comic book barcodes",
+		Example: `  # Choose an address from a list, then serve
+  barcomic
+
+  # Start without the address prompt, once the app knows the address and port
+  barcomic -a 192.168.1.100 -p 9876
+
+  # Log each request and barcode without typing anything
+  barcomic -s --debug
+
+  # Serve HTTPS with a self-signed certificate
+  barcomic -k`,
 		SilenceErrors: true,
 		SilenceUsage:  true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -44,11 +56,11 @@ func NewRootCmd(noColour bool, out, errw io.Writer) *cobra.Command {
 	root.SetOut(out)
 	root.SetErr(errw)
 
-	root.Flags().StringVarP(&opts.addr, "addr", "a", "", "Address to listen on")
-	root.Flags().StringVarP(&opts.port, "port", "p", "9999", "Port to listen on")
-	root.Flags().BoolVarP(&opts.enableHttps, "https", "k", false, "Enable HTTPS (self-signed)")
-	root.Flags().BoolVarP(&opts.disableKeystrokes, "no-keystrokes", "s", false, "Disable keystroke injection")
-	root.Flags().BoolVarP(&opts.interactive, "interactive", "i", true, "Run interactive configuration")
+	root.Flags().StringVarP(&opts.addr, "addr", "a", "", "address to listen on, chosen from a list when not given")
+	root.Flags().StringVarP(&opts.port, "port", "p", "9999", "port to listen on")
+	root.Flags().BoolVarP(&opts.https, "https", "k", false, "serve HTTPS with a self-signed certificate")
+	root.Flags().BoolVarP(&opts.noKeystrokes, "no-keystrokes", "s", false, "accept barcodes without typing them")
+	root.Flags().BoolVarP(&opts.interactive, "interactive", "i", true, "ask which address to listen on when --addr is not given")
 	root.PersistentFlags().BoolVar(&opts.debug, "debug", false, "write diagnostics to stderr")
 
 	root.AddCommand(newVersionCmd())
@@ -87,7 +99,17 @@ func runServer(cmd *cobra.Command, opts serverOptions, noColour bool) error {
 		}
 	}
 
-	return server.Start(cmd.Context(), addr, opts.port, opts.enableHttps, opts.disableKeystrokes, qr, status, newLogger(status, opts.debug))
+	cfg := server.Config{
+		Addr:         addr,
+		Port:         opts.port,
+		HTTPS:        opts.https,
+		NoKeystrokes: opts.noKeystrokes,
+		Session: keystroke.Session{
+			Display:        os.Getenv("DISPLAY"),
+			WaylandDisplay: os.Getenv("WAYLAND_DISPLAY"),
+		},
+	}
+	return server.Start(cmd.Context(), cfg, qr, status, newLogger(status, opts.debug))
 }
 
 // newLogger builds the diagnostics logger, at Warn unless --debug asked for

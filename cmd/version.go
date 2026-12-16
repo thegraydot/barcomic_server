@@ -56,7 +56,7 @@ func isReleaseVersion(module string) bool {
 func newVersionCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "version",
-		Short: "Print the version",
+		Short: "Print the barcomic version",
 		Run: func(cmd *cobra.Command, args []string) {
 			fmt.Fprintf(cmd.OutOrStdout(), "barcomic %s\n", Version)
 		},

@@ -1,10 +1,11 @@
+// Package keystroke types a barcode into the focused window, using the tool
+// each platform provides, and presses Enter.
 package keystroke
 
 import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"runtime"
 )
@@ -29,10 +30,17 @@ func validateInput(s string) error {
 	return nil
 }
 
+// Session names the Linux graphical session to type into, as the DISPLAY and
+// WAYLAND_DISPLAY environment variables give it. Other platforms ignore it.
+type Session struct {
+	Display        string
+	WaylandDisplay string
+}
+
 // TypeBarcode types the barcode string into the currently focused window
 // and presses Enter. Returns an error if the platform tool is unavailable
 // or if input validation fails.
-func TypeBarcode(ctx context.Context, barcode string) error {
+func TypeBarcode(ctx context.Context, session Session, barcode string) error {
 	if err := validateInput(barcode); err != nil {
 		return err
 	}
@@ -44,7 +52,7 @@ func TypeBarcode(ctx context.Context, barcode string) error {
 		args := buildDarwinArgs(barcode)
 		return exec.CommandContext(ctx, args[0], args[1:]...).Run()
 	case "linux":
-		return typeLinux(ctx, barcode)
+		return typeLinux(ctx, session, barcode)
 	default:
 		return ErrUnsupportedOS
 	}
@@ -108,25 +116,22 @@ func runWayland(ctx context.Context, barcode string) error {
 	return exec.CommandContext(ctx, retArgs[0], retArgs[1:]...).Run()
 }
 
-func typeLinux(ctx context.Context, barcode string) error {
-	display := os.Getenv("DISPLAY")
-	waylandDisplay := os.Getenv("WAYLAND_DISPLAY")
-
+func typeLinux(ctx context.Context, session Session, barcode string) error {
 	xdotoolPath, _ := exec.LookPath("xdotool")
 	ydotoolPath, _ := exec.LookPath("ydotool")
 
 	// X11: DISPLAY set and xdotool in PATH
-	if display != "" && xdotoolPath != "" {
+	if session.Display != "" && xdotoolPath != "" {
 		return runX11(ctx, barcode)
 	}
 
 	// Wayland: WAYLAND_DISPLAY set and ydotool in PATH
-	if waylandDisplay != "" && ydotoolPath != "" {
+	if session.WaylandDisplay != "" && ydotoolPath != "" {
 		return runWayland(ctx, barcode)
 	}
 
 	// XWayland fallback: DISPLAY set but xdotool not in PATH, attempt anyway
-	if display != "" {
+	if session.Display != "" {
 		return runX11(ctx, barcode)
 	}
 

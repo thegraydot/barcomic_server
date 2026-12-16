@@ -21,7 +21,7 @@ var barcodeRegexp = regexp.MustCompile(`^\d{12,17}$`)
 
 func (s *Server) serve(ctx context.Context) error {
 	server := &http.Server{
-		Addr:         s.config.addr + ":" + s.config.port,
+		Addr:         s.config.Addr + ":" + s.config.Port,
 		Handler:      s.mux,
 		ReadTimeout:  5 * time.Second,
 		WriteTimeout: 10 * time.Second,
@@ -31,8 +31,8 @@ func (s *Server) serve(ctx context.Context) error {
 	scheme := "HTTP"
 
 	fmt.Fprintln(s.status, "[*] Generating TLS certificate...")
-	if s.config.enableHttps {
-		tlsCert, err := GenerateTLSCertificate(s.config.addr, s.config.port)
+	if s.config.HTTPS {
+		tlsCert, err := GenerateTLSCertificate(s.config.Addr, s.config.Port)
 		if err != nil {
 			return err
 		}
@@ -106,14 +106,14 @@ func (s *Server) barcodeHandler(w http.ResponseWriter, req *http.Request) {
 		}
 
 		// Check request body is a valid UPC
-		isValidUpc, err := validateUpc(bufferString)
-		if err != nil || !isValidUpc {
+		valid, err := validateUPC(bufferString)
+		if err != nil || !valid {
 			w.WriteHeader(http.StatusBadRequest)
 			w.Write(responseError)
 			return
 		}
 
-		if !s.config.disableKeystrokes {
+		if !s.config.NoKeystrokes {
 			if err := s.typeBarcode(req.Context(), bufferString); err != nil {
 				s.logger.Warn("keystroke injection failed", slog.Any("error", err))
 			}
@@ -139,7 +139,7 @@ func (s *Server) otherHandler(w http.ResponseWriter, req *http.Request) {
 	}
 }
 
-func validateUpc(barcode string) (bool, error) {
+func validateUPC(barcode string) (bool, error) {
 	// Extract first 11 digits of barcode
 	barcodePrefix := barcode[0:11]
 	// Extract last (check) digit from barcode
