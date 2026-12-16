@@ -7,6 +7,7 @@ import (
 )
 
 func TestGenerateTLSCertificate(t *testing.T) {
+	t.Parallel()
 	const testAddr = "testhost"
 	const testPort = "9999"
 

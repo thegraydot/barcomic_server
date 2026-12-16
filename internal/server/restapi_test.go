@@ -17,125 +17,118 @@ func newTestServer() *Server {
 }
 
 func TestHealthHandler(t *testing.T) {
-	table := []struct {
-		body       string
-		method     string
-		statusCode int
+	t.Parallel()
+	tests := []struct {
+		name     string
+		method   string
+		wantCode int
+		wantBody string
 	}{
-		{`OK`, http.MethodGet, 200},
-		{`ERROR`, http.MethodPost, 400},
-		{`ERROR`, http.MethodDelete, 400},
+		{name: "get answers ok", method: http.MethodGet, wantCode: 200, wantBody: "OK"},
+		{name: "post is refused", method: http.MethodPost, wantCode: 400, wantBody: "ERROR"},
+		{name: "delete is refused", method: http.MethodDelete, wantCode: 400, wantBody: "ERROR"},
 	}
-
-	for _, v := range table {
-		t.Run(v.body, func(t *testing.T) {
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			w := httptest.NewRecorder()
-			r := httptest.NewRequest(v.method, "/heath", nil)
+			r := httptest.NewRequest(tc.method, "/health", nil)
 
-			s := newTestServer()
-			s.healthHandler(w, r)
+			newTestServer().healthHandler(w, r)
 
-			if w.Code != v.statusCode {
-				t.Fatalf("Expected status code: %d, but got: %d", v.statusCode, w.Code)
+			if w.Code != tc.wantCode {
+				t.Errorf("status = %d, want %d", w.Code, tc.wantCode)
 			}
-
-			body := strings.TrimSpace(w.Body.String())
-
-			if body != v.body {
-				t.Fatalf("Expected body to be: '%s', but got: '%s'", v.body, body)
+			if body := strings.TrimSpace(w.Body.String()); body != tc.wantBody {
+				t.Errorf("body = %q, want %q", body, tc.wantBody)
 			}
 		})
 	}
 }
 
 func TestBarcodeHandler(t *testing.T) {
-	table := []struct {
-		responseBody string
-		requestBody  string
-		method       string
-		statusCode   int
+	t.Parallel()
+	tests := []struct {
+		name     string
+		method   string
+		body     string
+		wantCode int
+		wantBody string
 	}{
-		// Valid requests: upc, upc+ean2, upc+ean5
-		{`759606096015`, `759606096015`, http.MethodPost, 200},
-		{`75960609601501`, `75960609601501`, http.MethodPost, 200},
-		{`75960609601501211`, `75960609601501211`, http.MethodPost, 200},
-		// Invalid requests: body type, too long, too short, invalid barcode
-		{`ERROR`, `notanumber`, http.MethodPost, 400},
-		{`ERROR`, `7596060960150121101211`, http.MethodPost, 400},
-		{`ERROR`, `75960609601`, http.MethodPost, 400},
-		{`ERROR`, `759606096010`, http.MethodPost, 400},
-		// Invalid requests: partial matches (anchors check)
-		{`ERROR`, `abc759606096015xyz`, http.MethodPost, 400},
-		{`ERROR`, `759606096015 `, http.MethodPost, 400}, // trailing space
-		// Invalid requests: HTTP methods not allowed
-		{`ERROR`, `75960609601501211`, http.MethodGet, 400},
-		{`ERROR`, `75960609601501211`, http.MethodDelete, 400},
+		{name: "upc", method: http.MethodPost, body: "759606096015", wantCode: 200, wantBody: "759606096015"},
+		{name: "upc with ean2", method: http.MethodPost, body: "75960609601501", wantCode: 200, wantBody: "75960609601501"},
+		{name: "upc with ean5", method: http.MethodPost, body: "75960609601501211", wantCode: 200, wantBody: "75960609601501211"},
+		{name: "not a number", method: http.MethodPost, body: "notanumber", wantCode: 400, wantBody: "ERROR"},
+		{name: "too long", method: http.MethodPost, body: "7596060960150121101211", wantCode: 400, wantBody: "ERROR"},
+		{name: "too short", method: http.MethodPost, body: "75960609601", wantCode: 400, wantBody: "ERROR"},
+		{name: "wrong check digit", method: http.MethodPost, body: "759606096010", wantCode: 400, wantBody: "ERROR"},
+		{name: "barcode inside other text", method: http.MethodPost, body: "abc759606096015xyz", wantCode: 400, wantBody: "ERROR"},
+		{name: "trailing space", method: http.MethodPost, body: "759606096015 ", wantCode: 400, wantBody: "ERROR"},
+		{name: "get is refused", method: http.MethodGet, body: "75960609601501211", wantCode: 400, wantBody: "ERROR"},
+		{name: "delete is refused", method: http.MethodDelete, body: "75960609601501211", wantCode: 400, wantBody: "ERROR"},
 	}
-
-	for _, v := range table {
-		t.Run(v.requestBody, func(t *testing.T) {
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			w := httptest.NewRecorder()
-			r := httptest.NewRequest(v.method, "/barcode", strings.NewReader(v.requestBody))
+			r := httptest.NewRequest(tc.method, "/barcode", strings.NewReader(tc.body))
 
-			s := newTestServer()
-			s.barcodeHandler(w, r)
+			newTestServer().barcodeHandler(w, r)
 
-			if w.Code != v.statusCode {
-				t.Fatalf("Expected status code: %d, but got: %d", v.statusCode, w.Code)
+			if w.Code != tc.wantCode {
+				t.Errorf("status = %d, want %d", w.Code, tc.wantCode)
 			}
-
-			body := strings.TrimSpace(w.Body.String())
-
-			if body != v.responseBody {
-				t.Fatalf("Expected body to be: '%s', but got: '%s'", v.responseBody, body)
+			if body := strings.TrimSpace(w.Body.String()); body != tc.wantBody {
+				t.Errorf("body = %q, want %q", body, tc.wantBody)
 			}
 		})
 	}
 }
 
 func TestOtherHandler(t *testing.T) {
-	table := []struct {
-		url        string
-		method     string
-		statusCode int
+	t.Parallel()
+	tests := []struct {
+		name   string
+		method string
 	}{
-		{`/doesntexist`, http.MethodGet, 404},
-		{`/doesntexist`, http.MethodPost, 404},
+		{name: "get", method: http.MethodGet},
+		{name: "post", method: http.MethodPost},
 	}
-
-	for _, v := range table {
-		t.Run(v.url, func(t *testing.T) {
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			w := httptest.NewRecorder()
-			r := httptest.NewRequest(v.method, v.url, nil)
+			r := httptest.NewRequest(tc.method, "/doesntexist", nil)
 
-			s := newTestServer()
-			s.otherHandler(w, r)
+			newTestServer().otherHandler(w, r)
 
-			if w.Code != v.statusCode {
-				t.Fatalf("Expected status code: %d, but got: %d", v.statusCode, w.Code)
+			if w.Code != http.StatusNotFound {
+				t.Errorf("status = %d, want %d", w.Code, http.StatusNotFound)
 			}
 		})
 	}
 }
 
 func TestValidateUPC(t *testing.T) {
-	table := []struct {
+	t.Parallel()
+	tests := []struct {
+		name    string
 		barcode string
-		result  bool
+		want    bool
 	}{
-		{`844284008570`, true},
-		{`844284008571`, false},
-		{`84428400857000011`, true},
+		{name: "valid upc", barcode: "844284008570", want: true},
+		{name: "wrong check digit", barcode: "844284008571", want: false},
+		{name: "valid upc with ean5", barcode: "84428400857000011", want: true},
 	}
-
-	for _, v := range table {
-		t.Run(v.barcode, func(t *testing.T) {
-			testResult, err := validateUPC(v.barcode)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := validateUPC(tc.barcode)
 			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
+				t.Fatalf("validateUPC(%q) error = %v", tc.barcode, err)
 			}
-			if testResult != v.result {
-				t.Fatalf("Expected result: %t, but got: %t", v.result, testResult)
+			if got != tc.want {
+				t.Errorf("validateUPC(%q) = %t, want %t", tc.barcode, got, tc.want)
 			}
 		})
 	}
