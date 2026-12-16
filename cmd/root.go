@@ -1,8 +1,12 @@
+// Package cmd wires barcomic's command line: it reads the flags, asks for an
+// address when none is given, and starts the server in internal/server.
 package cmd
 
 import (
 	"context"
 	"fmt"
+	"io"
+	"log/slog"
 	"net"
 	"os"
 	"strconv"
@@ -10,92 +14,130 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 
-	barcomic "github.com/thegraydot/barcomic/internal"
+	"github.com/thegraydot/barcomic/internal/keystroke"
+	"github.com/thegraydot/barcomic/internal/server"
 )
 
-var Version = "dev"
-var Hash = "none"
-
-var (
-	addr              string
-	port              string
-	enableHttps       bool
-	disableKeystrokes bool
-	interactive       bool
-	verbose           bool
-)
-
-var rootCmd = &cobra.Command{
-	Use:   "barcomic",
-	Short: "An HTTP API for receiving comic book barcodes",
-	RunE:  runServer,
+type serverOptions struct {
+	addr         string
+	port         string
+	https        bool
+	noKeystrokes bool
+	interactive  bool
+	debug        bool
 }
 
-func init() {
-	rootCmd.Flags().StringVarP(&addr, "addr", "a", "", "Address to listen on")
-	rootCmd.Flags().StringVarP(&port, "port", "p", "9999", "Port to listen on")
-	rootCmd.Flags().BoolVarP(&enableHttps, "https", "k", false, "Enable HTTPS (self-signed)")
-	rootCmd.Flags().BoolVarP(&disableKeystrokes, "no-keystrokes", "s", false, "Disable keystroke injection")
-	rootCmd.Flags().BoolVarP(&interactive, "interactive", "i", true, "Run interactive configuration")
-	rootCmd.Flags().BoolVarP(&verbose, "verbose", "v", false, "Print verbose information")
-}
+// NewRootCmd builds barcomic's command tree, writing output to out and errw.
+// noColour draws the QR code without colour, as NO_COLOR asks.
+func NewRootCmd(noColour bool, out, errw io.Writer) *cobra.Command {
+	var opts serverOptions
+	root := &cobra.Command{
+		Use:   "barcomic",
+		Short: "An HTTP API for receiving comic book barcodes",
+		Example: `  # Choose an address from a list, then serve
+  barcomic
 
-func Execute() {
-	if err := rootCmd.Execute(); err != nil {
-		os.Exit(1)
+  # Start without the address prompt, once the app knows the address and port
+  barcomic -a 192.168.1.100 -p 9876
+
+  # Log each request and barcode without typing anything
+  barcomic -s --debug
+
+  # Serve HTTPS with a self-signed certificate
+  barcomic -k`,
+		SilenceErrors: true,
+		SilenceUsage:  true,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return runServer(cmd, opts, noColour)
+		},
 	}
+	root.SetOut(out)
+	root.SetErr(errw)
+
+	root.Flags().StringVarP(&opts.addr, "addr", "a", "", "address to listen on, chosen from a list when not given")
+	root.Flags().StringVarP(&opts.port, "port", "p", "9999", "port to listen on")
+	root.Flags().BoolVarP(&opts.https, "https", "k", false, "serve HTTPS with a self-signed certificate")
+	root.Flags().BoolVarP(&opts.noKeystrokes, "no-keystrokes", "s", false, "accept barcodes without typing them")
+	root.Flags().BoolVarP(&opts.interactive, "interactive", "i", true, "ask which address to listen on when --addr is not given")
+	root.PersistentFlags().BoolVar(&opts.debug, "debug", false, "write diagnostics to stderr")
+
+	root.AddCommand(newVersionCmd())
+	return root
 }
 
-func runServer(cmd *cobra.Command, args []string) error {
-	fmt.Printf("[*] barcomic %s-%s\n", Version, Hash)
+func runServer(cmd *cobra.Command, opts serverOptions, noColour bool) error {
+	status := cmd.ErrOrStderr()
+	fmt.Fprintf(status, "[*] barcomic %s\n", Version)
 
-	// If address is provided, set interactive to false
-	if addr != "" {
-		interactive = false
-	}
-
-	// If requested, run the interactive server config
-	if interactive {
-		addr = interactiveNetworkConfiguration()
+	// A given address skips the interactive prompt
+	addr := opts.addr
+	if opts.interactive && addr == "" {
+		var err error
+		addr, err = interactiveNetworkConfiguration(cmd.Context(), cmd.InOrStdin(), status)
+		if err != nil {
+			return err
+		}
 	}
 
 	// Validate IP address and port before starting server
-	if !validateAddr(addr) {
-		fmt.Printf("[*] Error: Invalid IP address %s\n", addr)
-		os.Exit(1)
+	if !validateAddr(cmd.Context(), addr) {
+		return fmt.Errorf("invalid IP address %q", addr)
 	}
-	if !validatePort(port) {
-		fmt.Printf("[*] Error: Invalid port %s\n", port)
-		os.Exit(1)
+	if !validatePort(opts.port) {
+		return fmt.Errorf("invalid port %q", opts.port)
 	}
 
-	barcomic.Start(addr, port, enableHttps, disableKeystrokes, verbose)
-	return nil
+	// The code is escape sequences or block characters, which only a terminal
+	// turns into something a phone can scan
+	qr := server.QRNone
+	if term.IsTerminal(int(os.Stderr.Fd())) {
+		qr = server.QRColour
+		if noColour {
+			qr = server.QRHalfBlocks
+		}
+	}
+
+	cfg := server.Config{
+		Addr:         addr,
+		Port:         opts.port,
+		HTTPS:        opts.https,
+		NoKeystrokes: opts.noKeystrokes,
+		Session: keystroke.Session{
+			Display:        os.Getenv("DISPLAY"),
+			WaylandDisplay: os.Getenv("WAYLAND_DISPLAY"),
+		},
+	}
+	return server.Start(cmd.Context(), cfg, qr, status, newLogger(status, opts.debug))
 }
 
-func interactiveNetworkConfiguration() string {
+// newLogger builds the diagnostics logger, at Warn unless --debug asked for
+// Debug.
+func newLogger(w io.Writer, debug bool) *slog.Logger {
+	level := slog.LevelWarn
+	if debug {
+		level = slog.LevelDebug
+	}
+	return slog.New(slog.NewTextHandler(w, &slog.HandlerOptions{Level: level}))
+}
+
+func interactiveNetworkConfiguration(ctx context.Context, in io.Reader, status io.Writer) (string, error) {
 	// Get all network interfaces
 	interfaces, err := net.Interfaces()
 	if err != nil {
-		fmt.Print(fmt.Errorf("[*] Error: %+v\n", err.Error()))
-		return "0.0.0.0"
+		fmt.Fprintf(status, "[!] Could not list network interfaces, using 0.0.0.0: %v\n", err)
+		return "0.0.0.0", nil
 	}
 
 	var availableInterfaces [][2]string
 
 	// Loop through interfaces
 	for _, i := range interfaces {
-		// Get interface name (e.g., wlan0)
-		byNameInterface, err := net.InterfaceByName(i.Name)
+		addresses, err := i.Addrs()
 		if err != nil {
-			fmt.Println(err)
-		}
-
-		// Get addresses on interface and loop
-		addresses, err := byNameInterface.Addrs()
-		if err != nil {
-			fmt.Println(err)
+			fmt.Fprintf(status, "[!] Could not read the addresses of %s: %v\n", i.Name, err)
+			continue
 		}
 		for _, address := range addresses {
 			// Check address is IP4 and not loopback (127.0.0.1)
@@ -110,15 +152,17 @@ func interactiveNetworkConfiguration() string {
 		}
 	}
 
-	fmt.Printf("[*] The following addresses are available...\n")
+	fmt.Fprintf(status, "[*] The following addresses are available...\n")
 	for i, availableInterface := range availableInterfaces {
-		fmt.Printf("    [%d] %s (%s)\n", i, availableInterface[0], availableInterface[1])
+		fmt.Fprintf(status, "    [%d] %s (%s)\n", i, availableInterface[0], availableInterface[1])
 	}
 
 	// Get address selection from user
-	fmt.Print("[*] Enter IP address [0.0.0.0]: ")
-	var addrInput string
-	fmt.Scanln(&addrInput)
+	fmt.Fprint(status, "[?] Enter IP address [0.0.0.0]: ")
+	addrInput, err := readLine(ctx, in)
+	if err != nil {
+		return "", err
+	}
 	addrInput = strings.Trim(addrInput, " ")
 
 	// Set IP to any address - default action
@@ -127,23 +171,44 @@ func interactiveNetworkConfiguration() string {
 	}
 
 	// Check for valid input address
-	if validateAddr(addrInput) {
-		return addrInput
+	if validateAddr(ctx, addrInput) {
+		return addrInput, nil
 	}
 
 	addrInputInt, err := strconv.Atoi(addrInput)
 	if err != nil {
-		fmt.Println("\n[*] Error. Could not determine network interface selection.")
-		os.Exit(1)
+		return "", fmt.Errorf("%q is neither an address nor a listed interface number", addrInput)
 	}
 	if addrInputInt < 0 || addrInputInt >= len(availableInterfaces) {
-		fmt.Println("\n[*] Error: Network interface selection error.")
-		os.Exit(1)
+		return "", fmt.Errorf("no listed interface is numbered %d", addrInputInt)
 	}
-	return availableInterfaces[addrInputInt][0]
+	return availableInterfaces[addrInputInt][0], nil
 }
 
-func validateAddr(a string) bool {
+// readLine reads one answer from in, or returns ctx's error once ctx is
+// cancelled.
+//
+// A read from a terminal cannot be interrupted, so a cancelled prompt leaves
+// its goroutine blocked on stdin. That is safe only because cancellation means
+// the process is on its way out.
+func readLine(ctx context.Context, in io.Reader) (string, error) {
+	answer := make(chan string, 1)
+	go func() {
+		var line string
+		// An empty line is a scan error, and the empty answer it leaves is the
+		// default the prompt offers
+		_, _ = fmt.Fscanln(in, &line)
+		answer <- line
+	}()
+	select {
+	case line := <-answer:
+		return line, nil
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+}
+
+func validateAddr(ctx context.Context, a string) bool {
 	if a == "" {
 		return false
 	}
@@ -152,7 +217,7 @@ func validateAddr(a string) bool {
 		return true
 	}
 	// Fallback: attempt DNS resolution for hostnames
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	addrs, err := net.DefaultResolver.LookupHost(ctx, a)
 	return err == nil && len(addrs) > 0

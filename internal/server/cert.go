@@ -1,4 +1,4 @@
-package barcomic
+package server
 
 import (
 	"crypto/rand"
@@ -7,21 +7,23 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
-	"log"
+	"fmt"
 	"math/big"
 	"time"
 )
 
-func GenerateTLSCertificate(addr, port string) tls.Certificate {
+// GenerateTLSCertificate makes a self-signed certificate whose common name is
+// addr:port.
+func GenerateTLSCertificate(addr, port string) (tls.Certificate, error) {
 	// Generate an RSA key with 4096 bit size
 	key, err := rsa.GenerateKey(rand.Reader, 4096)
 	if err != nil {
-		log.Fatalf("Failed to generate private key: %v", err)
+		return tls.Certificate{}, fmt.Errorf("generate private key: %w", err)
 	}
 
 	// PEM encode the private key
 	keyBytes := x509.MarshalPKCS1PrivateKey(key)
-	keyPem := pem.EncodeToMemory(
+	keyPEM := pem.EncodeToMemory(
 		&pem.Block{
 			Type:  "RSA PRIVATE KEY",
 			Bytes: keyBytes,
@@ -32,7 +34,7 @@ func GenerateTLSCertificate(addr, port string) tls.Certificate {
 	serialNumberLimit := new(big.Int).Lsh(big.NewInt(1), 128)
 	serialNumber, err := rand.Int(rand.Reader, serialNumberLimit)
 	if err != nil {
-		log.Fatalf("Failed to generate serial number: %v", err)
+		return tls.Certificate{}, fmt.Errorf("generate serial number: %w", err)
 	}
 	notBefore := time.Now()
 	notAfter := notBefore.AddDate(1, 0, 0) // 1 year
@@ -59,21 +61,21 @@ func GenerateTLSCertificate(addr, port string) tls.Certificate {
 	// Create certificate using template
 	derBytes, err := x509.CreateCertificate(rand.Reader, &template, &template, &key.PublicKey, key)
 	if err != nil {
-		log.Fatalf("Failed to create certificate: %v", err)
+		return tls.Certificate{}, fmt.Errorf("create certificate: %w", err)
 	}
 
 	// PEM encode the certificate
-	certPem := pem.EncodeToMemory(
+	certPEM := pem.EncodeToMemory(
 		&pem.Block{
 			Type:  "CERTIFICATE",
 			Bytes: derBytes,
 		},
 	)
 
-	tlsCert, err := tls.X509KeyPair(certPem, keyPem)
+	tlsCert, err := tls.X509KeyPair(certPEM, keyPEM)
 	if err != nil {
-		log.Fatalf("Cannot load the certificate: %v", err)
+		return tls.Certificate{}, fmt.Errorf("load certificate: %w", err)
 	}
 
-	return tlsCert
+	return tlsCert, nil
 }

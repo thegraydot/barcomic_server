@@ -1,4 +1,4 @@
-package barcomic
+package server
 
 import (
 	"crypto/x509"
@@ -7,16 +7,20 @@ import (
 )
 
 func TestGenerateTLSCertificate(t *testing.T) {
+	t.Parallel()
 	const testAddr = "testhost"
 	const testPort = "9999"
 
 	// Use cert.go to generate a TLS certificate
-	tlsCert := GenerateTLSCertificate(testAddr, testPort)
+	tlsCert, err := GenerateTLSCertificate(testAddr, testPort)
+	if err != nil {
+		t.Fatalf("GenerateTLSCertificate: %v", err)
+	}
 
 	// Parse the generated TLS certificate
 	cert, err := x509.ParseCertificate(tlsCert.Certificate[0])
 	if err != nil {
-		panic(err)
+		t.Fatalf("parse certificate: %v", err)
 	}
 
 	// Check cert common name
